@@ -33,12 +33,18 @@ ALLOWED_ATTRS: dict[str, set[str]] = {
 class _Sanitizer(HTMLParser):
     """Strip all HTML tags/attributes not in the allowlist."""
 
-    def __init__(self, homeserver_url: str = "", proxy_base_url: str = "") -> None:
+    def __init__(
+        self,
+        homeserver_url: str = "",
+        proxy_base_url: str = "",
+        journal: bool = False,
+    ) -> None:
         super().__init__()
         self.parts: list[str] = []
         self._skip = 0
         self._homeserver_url = homeserver_url
         self._proxy_base_url = proxy_base_url
+        self._journal = journal
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag = tag.lower()
@@ -49,9 +55,11 @@ class _Sanitizer(HTMLParser):
             return
         if tag not in ALLOWED_TAGS:
             return
+        if tag == "img":
+            self._handle_img(attrs)
+            return
         allowed = ALLOWED_ATTRS.get(tag, set())
         safe_attrs: list[str] = []
-        is_custom_emoji = False
         for name, value in attrs:
             name = name.lower()
             if name not in allowed:
@@ -61,14 +69,41 @@ class _Sanitizer(HTMLParser):
             val = value or ""
             if "javascript:" in val.lower() or "vbscript:" in val.lower():
                 continue
-            if tag == "img" and name == "src" and val.startswith("mxc://"):
-                val = mxc_to_http(val, self._homeserver_url, self._proxy_base_url)
-            if tag == "img" and name == "data-mx-emoticon":
-                is_custom_emoji = True
             safe_attrs.append(f' {escape(name)}="{escape(val)}"')
-        if tag == "img" and is_custom_emoji:
-            safe_attrs.append(' class="webpublish-custom-emoji"')
         self.parts.append(f"<{tag}{''.join(safe_attrs)}>")
+
+    def _handle_img(self, attrs: list[tuple[str, str | None]]) -> None:
+        """Render an <img> from a formatted body.
+
+        Two shapes are supported: inline custom emoji (MSC2545,
+        ``data-mx-emoticon``) and embedded inline images. Only ``mxc://``
+        sources are kept — external http(s) srcs are dropped entirely so
+        published pages never load third-party resources or leak visitor IPs.
+        """
+        raw: dict[str, str] = {}
+        for name, value in attrs:
+            raw[name.lower()] = value or ""
+        src = raw.get("src", "")
+        if not src.startswith("mxc://"):
+            return
+        http_src = mxc_to_http(src, self._homeserver_url, self._proxy_base_url)
+        parts = [f' src="{escape(http_src)}"']
+        for name in ("alt", "width", "height", "title"):
+            if name in raw:
+                parts.append(f' {name}="{escape(raw[name])}"')
+        if "data-mx-emoticon" in raw:
+            val = raw["data-mx-emoticon"]
+            parts.append(f' data-mx-emoticon="{escape(val)}"' if val else " data-mx-emoticon")
+            parts.append(' class="webpublish-custom-emoji"')
+        else:
+            # Embedded inline image: cap to container width by default. In
+            # journal posts an author may opt into full-width with class="full".
+            classes = "webpublish-inline-image"
+            if self._journal and "full" in raw.get("class", "").split():
+                classes += " webpublish-inline-image-full"
+            parts.append(f' class="{classes}"')
+            parts.append(' loading="lazy"')
+        self.parts.append(f"<img{''.join(parts)}>")
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
@@ -96,8 +131,17 @@ class _Sanitizer(HTMLParser):
         return "".join(self.parts)
 
 
-def sanitize_html(html_str: str, homeserver_url: str = "", proxy_base_url: str = "") -> str:
-    s = _Sanitizer(homeserver_url=homeserver_url, proxy_base_url=proxy_base_url)
+def sanitize_html(
+    html_str: str,
+    homeserver_url: str = "",
+    proxy_base_url: str = "",
+    journal: bool = False,
+) -> str:
+    s = _Sanitizer(
+        homeserver_url=homeserver_url,
+        proxy_base_url=proxy_base_url,
+        journal=journal,
+    )
     s.feed(html_str)
     return s.get_output()
 
@@ -321,7 +365,7 @@ def render_body(msg: dict, homeserver_url: str, proxy_base_url: str = "", journa
                 # Journal posts: image displayed full-width, body rendered as prose below
                 formatted = msg.get("formatted_body")
                 if formatted:
-                    text_block = f'<div class="webpublish-image-body">{sanitize_html(formatted, homeserver_url, proxy_base_url)}</div>'
+                    text_block = f'<div class="webpublish-image-body">{sanitize_html(formatted, homeserver_url, proxy_base_url, journal=True)}</div>'
                 elif not is_filename:
                     text_block = f'<div class="webpublish-image-body">{linkify_plaintext(body_text)}</div>'
                 else:
@@ -348,7 +392,7 @@ def render_body(msg: dict, homeserver_url: str, proxy_base_url: str = "", journa
             if journal:
                 formatted = msg.get("formatted_body")
                 if formatted:
-                    text_block = f'<div class="webpublish-image-body">{sanitize_html(formatted, homeserver_url, proxy_base_url)}</div>'
+                    text_block = f'<div class="webpublish-image-body">{sanitize_html(formatted, homeserver_url, proxy_base_url, journal=True)}</div>'
                 elif not is_filename:
                     text_block = f'<div class="webpublish-image-body">{linkify_plaintext(body_text)}</div>'
                 else:
@@ -416,7 +460,7 @@ def render_body(msg: dict, homeserver_url: str, proxy_base_url: str = "", journa
     # m.text, m.notice, fallback
     formatted = msg.get("formatted_body")
     if formatted:
-        return sanitize_html(formatted, homeserver_url, proxy_base_url)
+        return sanitize_html(formatted, homeserver_url, proxy_base_url, journal=journal)
     return linkify_plaintext(msg.get("body", ""))
 
 
@@ -852,6 +896,15 @@ body.webpublish-chat-mode .webpublish-header { flex: 0 0 auto; }
 }
 img.webpublish-custom-emoji {
   height: 1.4em; width: auto; vertical-align: middle; display: inline-block;
+}
+/* Embedded inline images (an <img> inside a message's HTML body). Honors any
+   sender width/height attributes but never overflows the container. Authors can
+   opt a journal-post image into full-width by adding class="full" to the img. */
+img.webpublish-inline-image {
+  max-width: 100%; height: auto; border-radius: 8px; vertical-align: middle;
+}
+img.webpublish-inline-image-full {
+  display: block; width: 100%; margin: 8px 0;
 }
 .webpublish-body img.webpublish-sticker {
   max-width: 160px; max-height: 160px; width: auto; height: auto;

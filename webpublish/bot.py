@@ -1718,11 +1718,13 @@ class WebPublishBot(Plugin):
             new_fmt = getattr(content, "formatted_body", None)
             await self._update_message_edit(target_id, new_body, new_fmt)
             info = self._published[evt.room_id]
+            journal_post = False
             if info["mode"] == "journal":
                 thread_root_val = await self.database.fetchval(
                     "SELECT thread_root FROM messages WHERE event_id=$1", target_id
                 )
-                if thread_root_val is None and new_body:
+                journal_post = thread_root_val is None
+                if journal_post and new_body:
                     await self._store_tags(target_id, evt.room_id, new_body)
 
             body_html = render_body(
@@ -1730,6 +1732,7 @@ class WebPublishBot(Plugin):
                  "msgtype": str(content.msgtype or "m.text")},
                 self._homeserver_url(),
                 self._base_url,
+                journal=journal_post,
             )
             self._notify_sse(evt.room_id, "edit_message", {
                 "element_id": safe_element_id(target_id),
