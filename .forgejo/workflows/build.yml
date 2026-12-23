@@ -1,0 +1,55 @@
+# Forgejo CI (GitHub ignores .forgejo/). Runs on the box runner (label `docker`, node:22-bookworm).
+# - every push / PR: syntax check + build the .mbp, uploaded as a workflow artifact (30 days)
+# - tag v*: also publish a Forgejo release with the .mbp attached
+# Actions are pinned to commit SHAs (data.forgejo.org mirrors).
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: docker
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # node:22-bookworm ships python3 without venv/pip (and setup-python only has Ubuntu builds).
+      - name: Set up Python tools
+        run: |
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-venv >/dev/null
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install --quiet --disable-pip-version-check maubot
+          echo /tmp/venv/bin >> "$GITHUB_PATH"
+
+      # No test suite yet; at least catch syntax errors before packaging
+      # (ast.parse writes no __pycache__, so nothing stray lands in the .mbp).
+      - name: Syntax check
+        run: python -c "import ast, pathlib; [ast.parse(p.read_text(), str(p)) for p in pathlib.Path('webpublish').rglob('*.py')]"
+
+      - name: Check tag matches maubot.yaml version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          have="$(sed -n 's/^version: *//p' maubot.yaml)"
+          [ "$want" = "$have" ] || { echo "tag $GITHUB_REF_NAME != maubot.yaml version $have"; exit 1; }
+
+      - name: Build plugin
+        run: |
+          mkdir -p dist
+          mbc build -o dist
+          ls -l dist
+
+      - uses: https://data.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4
+        with:
+          name: mbp
+          path: dist/*.mbp
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: https://data.forgejo.org/actions/forgejo-release@98265452477dafb3f0f27ba9c462c90b18cb44fd # v2.13.4
+        with:
+          direction: upload
+          release-dir: dist
+          verbose: true
