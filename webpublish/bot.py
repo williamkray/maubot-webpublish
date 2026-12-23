@@ -354,6 +354,17 @@ class WebPublishBot(Plugin):
             )
         return [dict(r) for r in reversed(rows)]
 
+    @staticmethod
+    def _parse_page(req: Request) -> int | None:
+        """Parse ``?page=N`` (default 1). Returns None for non-integer or < 1
+        so callers can 404; the upper bound is checked against total_pages
+        after the count query."""
+        try:
+            page = int(req.query.get("page", "1"))
+        except ValueError:
+            return None
+        return page if page >= 1 else None
+
     async def _get_posts(
         self, room_id: str, page: int, per_page: int,
         exclude_event_ids: list[str] | None = None,
@@ -2486,9 +2497,13 @@ class WebPublishBot(Plugin):
         info = self._published.get(room_id, {})
         if info.get("mode") != "journal":
             return Response(status=404, text="Not a journal room")
-        page = int(req.query.get("page", "1"))
+        page = self._parse_page(req)
+        if page is None:
+            return Response(status=404, text="Page not found")
         per_page = self._get_room_config(room_id, "pagination")
         posts, total_pages = await self._get_posts_by_tag(room_id, tag.lower(), page, per_page)
+        if page > total_pages:
+            return Response(status=404, text="Page not found")
         eids = [p["event_id"] for p in posts]
         counts = await self._get_comment_counts(eids)
         post_tags = await self._get_tags_for_posts(eids)
@@ -2558,7 +2573,9 @@ class WebPublishBot(Plugin):
                 body_html=body_html,
             )
         else:
-            page = int(req.query.get("page", "1"))
+            page = self._parse_page(req)
+            if page is None:
+                return Response(status=404, text="Page not found")
             per_page = self._get_room_config(room_id, "pagination")
             pinned_section_html = ""
             exclude: list[str] = []
@@ -2581,6 +2598,8 @@ class WebPublishBot(Plugin):
             posts, total_pages = await self._get_posts(
                 room_id, page, per_page, exclude_event_ids=exclude,
             )
+            if page > total_pages:
+                return Response(status=404, text="Page not found")
             eids = [p["event_id"] for p in posts]
             counts = await self._get_comment_counts(eids)
             post_tags = await self._get_tags_for_posts(eids)

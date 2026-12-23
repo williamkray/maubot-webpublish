@@ -5,6 +5,7 @@ import re
 from datetime import datetime, timezone
 from html import escape
 from html.parser import HTMLParser
+from typing import Callable
 from urllib.parse import quote, urlparse
 
 
@@ -1040,14 +1041,18 @@ body.webpublish-chat-mode .webpublish-pinned-list {
 
 /* pagination */
 .webpublish-pagination {
-  display: flex; justify-content: center; gap: 8px; padding: 24px 0;
+  display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 24px 0;
 }
 .webpublish-pagination a, .webpublish-pagination span {
-  padding: 8px 16px; border-radius: 6px; border: 1px solid var(--border);
+  padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border);
 }
 .webpublish-pagination a:hover { background: var(--bg-secondary); }
 .webpublish-pagination .active {
   background: var(--accent); color: #fff; border-color: var(--accent);
+}
+.webpublish-pagination .disabled { color: var(--text-muted); opacity: 0.5; }
+.webpublish-pagination .ellipsis {
+  border-color: transparent; padding-left: 4px; padding-right: 4px; color: var(--text-muted);
 }
 .webpublish-back-link { display: inline-block; margin-bottom: 16px; }
 .webpublish-feed-footer {
@@ -2085,6 +2090,54 @@ def render_thread_panel_fragment(
     )
 
 
+_PAGINATION_WINDOW = 7  # max numbered page links shown at once
+
+
+def render_pagination(
+    page: int, total_pages: int, page_url: Callable[[int], str],
+) -> str:
+    """Render a windowed page nav: ``|< ‹ … 10 11 [12] 13 14 … › >|``.
+
+    Shows at most ``_PAGINATION_WINDOW`` numbered links centred on *page*,
+    sliding at the edges so the window stays full. Ellipses appear only when
+    pages are actually hidden. First/prev/next/last controls render as
+    disabled spans at the boundaries so the bar width stays stable.
+    Returns "" when there is only one page.
+    """
+    if total_pages <= 1:
+        return ""
+    half = _PAGINATION_WINDOW // 2
+    start = max(1, min(page - half, total_pages - _PAGINATION_WINDOW + 1))
+    end = min(total_pages, start + _PAGINATION_WINDOW - 1)
+
+    def control(target: int, label: str, aria: str, enabled: bool) -> str:
+        if enabled:
+            return f'<a href="{escape(page_url(target))}" aria-label="{aria}">{label}</a>'
+        return f'<span class="disabled" aria-hidden="true">{label}</span>'
+
+    parts = [
+        control(1, "|&lt;", "First page", page > 1),
+        control(page - 1, "&lsaquo;", "Previous page", page > 1),
+    ]
+    if start > 1:
+        parts.append('<span class="ellipsis">&hellip;</span>')
+    for p in range(start, end + 1):
+        if p == page:
+            parts.append(f'<span class="active" aria-current="page">{p}</span>')
+        else:
+            parts.append(f'<a href="{escape(page_url(p))}">{p}</a>')
+    if end < total_pages:
+        parts.append('<span class="ellipsis">&hellip;</span>')
+    parts += [
+        control(page + 1, "&rsaquo;", "Next page", page < total_pages),
+        control(total_pages, "&gt;|", "Last page", page < total_pages),
+    ]
+    return (
+        '<nav class="webpublish-pagination" aria-label="Pagination">'
+        + "".join(parts) + "</nav>"
+    )
+
+
 def render_journal_landing(
     room_name: str,
     room_topic: str,
@@ -2115,16 +2168,8 @@ def render_journal_landing(
     posts_html = "\n".join(posts_parts)
     pinned_block = f'{pinned_section_html}\n' if pinned_section_html else ''
 
-    pag_parts: list[str] = []
-    if total_pages > 1:
-        for p in range(1, total_pages + 1):
-            if p == page:
-                pag_parts.append(f'<span class="active">{p}</span>')
-            else:
-                pag_parts.append(f'<a href="./{encoded_alias}?page={p}">{p}</a>')
-    pag_html = (
-        f'<nav class="webpublish-pagination">{"".join(pag_parts)}</nav>'
-        if pag_parts else ""
+    pag_html = render_pagination(
+        page, total_pages, lambda p: f"./{encoded_alias}?page={p}",
     )
 
     feed_url = f"{base_url}/feed.xml" if not encoded_alias else f"{base_url}/{encoded_alias}/feed.xml"
@@ -2356,19 +2401,9 @@ def render_tag_filter_page(
         posts_parts.append(render_post_preview_html(post, encoded_alias, count, base_url))
     posts_html = "\n".join(posts_parts) if posts_parts else "<p>No posts with this tag.</p>"
 
-    pag_parts: list[str] = []
-    if total_pages > 1:
-        tag_enc = quote(tag, safe="")
-        for p in range(1, total_pages + 1):
-            if p == page:
-                pag_parts.append(f'<span class="active">{p}</span>')
-            else:
-                url_part = f"./{encoded_alias}/tag/{tag_enc}" if encoded_alias else f"./tag/{tag_enc}"
-                pag_parts.append(f'<a href="{url_part}?page={p}">{p}</a>')
-    pag_html = (
-        f'<nav class="webpublish-pagination">{"".join(pag_parts)}</nav>'
-        if pag_parts else ""
-    )
+    tag_enc = quote(tag, safe="")
+    url_part = f"./{encoded_alias}/tag/{tag_enc}" if encoded_alias else f"./tag/{tag_enc}"
+    pag_html = render_pagination(page, total_pages, lambda p: f"{url_part}?page={p}")
 
     feed_url = f"{base_url}/feed.xml" if not encoded_alias else f"{base_url}/{encoded_alias}/feed.xml"
     feed_footer = (
