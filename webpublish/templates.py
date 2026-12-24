@@ -1045,7 +1045,10 @@ body.webpublish-chat-mode .webpublish-pinned-list {
 }
 .webpublish-pagination a, .webpublish-pagination span {
   padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border);
-  min-width: 2em; box-sizing: border-box; text-align: center;
+  min-width: 2em; box-sizing: border-box;
+  /* Centre the glyph so boxes line up even if a theme pads some item
+     types (a / .active / .disabled / .ellipsis) differently. */
+  display: inline-flex; align-items: center; justify-content: center;
 }
 .webpublish-pagination a:hover { background: var(--bg-secondary); }
 .webpublish-pagination .active {
@@ -1066,7 +1069,7 @@ body.webpublish-chat-mode .webpublish-pinned-list {
     padding-left: 6px; padding-right: 6px;
   }
   .webpublish-pagination .wide-only { display: none; }
-  .webpublish-pagination .narrow-only { display: inline-block; }
+  .webpublish-pagination .narrow-only { display: inline-flex; }
 }
 @media (max-width: 360px) {
   nav.webpublish-pagination a, nav.webpublish-pagination span {

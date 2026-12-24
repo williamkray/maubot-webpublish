@@ -141,14 +141,23 @@ a:hover {
   color: #ffffff;
 }
 
-/* Pagination: inset-border pill buttons matching site's button style */
+/* Pagination: inset-border pill buttons matching site's button style.
+   Style every item type (links, .active, .disabled, .ellipsis) so padding
+   stays consistent and the glyphs line up. */
 .webpublish-pagination a,
-.webpublish-pagination span.active {
+.webpublish-pagination span {
   border-radius: 8px;
   padding: 4px 12px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
   border-bottom: none;
 }
+.webpublish-pagination a,
+.webpublish-pagination span.active {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+.webpublish-pagination span.disabled {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
+}
+.webpublish-pagination span.ellipsis { padding: 4px 2px; }
 .webpublish-pagination a:hover { background: rgba(255, 255, 255, 0.1); }
 .webpublish-pagination span.active {
   background: #8cc9f0;
