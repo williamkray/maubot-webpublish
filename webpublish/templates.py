@@ -1045,6 +1045,7 @@ body.webpublish-chat-mode .webpublish-pinned-list {
 }
 .webpublish-pagination a, .webpublish-pagination span {
   padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border);
+  min-width: 2.75em; box-sizing: border-box; text-align: center;
 }
 .webpublish-pagination a:hover { background: var(--bg-secondary); }
 .webpublish-pagination .active {
@@ -1052,7 +1053,8 @@ body.webpublish-chat-mode .webpublish-pinned-list {
 }
 .webpublish-pagination .disabled { color: var(--text-muted); opacity: 0.5; }
 .webpublish-pagination .ellipsis {
-  border-color: transparent; padding-left: 4px; padding-right: 4px; color: var(--text-muted);
+  border-color: transparent; padding-left: 4px; padding-right: 4px; min-width: 0;
+  color: var(--text-muted);
 }
 .webpublish-back-link { display: inline-block; margin-bottom: 16px; }
 .webpublish-feed-footer {
@@ -2096,7 +2098,7 @@ _PAGINATION_WINDOW = 7  # max numbered page links shown at once
 def render_pagination(
     page: int, total_pages: int, page_url: Callable[[int], str],
 ) -> str:
-    """Render a windowed page nav: ``|< ‹ … 10 11 [12] 13 14 … › >|``.
+    """Render a windowed page nav: ``« ‹ … 10 11 [12] 13 14 … › »``.
 
     Shows at most ``_PAGINATION_WINDOW`` numbered links centred on *page*,
     sliding at the edges so the window stays full. Ellipses appear only when
@@ -2116,7 +2118,7 @@ def render_pagination(
         return f'<span class="disabled" aria-hidden="true">{label}</span>'
 
     parts = [
-        control(1, "|&lt;", "First page", page > 1),
+        control(1, "&laquo;", "First page", page > 1),
         control(page - 1, "&lsaquo;", "Previous page", page > 1),
     ]
     if start > 1:
@@ -2130,7 +2132,7 @@ def render_pagination(
         parts.append('<span class="ellipsis">&hellip;</span>')
     parts += [
         control(page + 1, "&rsaquo;", "Next page", page < total_pages),
-        control(total_pages, "&gt;|", "Last page", page < total_pages),
+        control(total_pages, "&raquo;", "Last page", page < total_pages),
     ]
     return (
         '<nav class="webpublish-pagination" aria-label="Pagination">'
