@@ -1059,9 +1059,20 @@ body.webpublish-chat-mode .webpublish-pinned-list {
 /* Narrow screens show a smaller page window (see render_pagination). */
 .webpublish-pagination .narrow-only { display: none; }
 @media (max-width: 600px) {
-  .webpublish-pagination { gap: 6px; }
+  .webpublish-pagination { gap: 4px; }
+  /* nav.-qualified so it out-ranks theme padding (themes load after us);
+     wide fonts otherwise wrap a 9-item bar on ~390px phones. */
+  nav.webpublish-pagination a, nav.webpublish-pagination span {
+    padding-left: 6px; padding-right: 6px;
+  }
   .webpublish-pagination .wide-only { display: none; }
   .webpublish-pagination .narrow-only { display: inline-block; }
+}
+@media (max-width: 360px) {
+  nav.webpublish-pagination a, nav.webpublish-pagination span {
+    padding-left: 4px; padding-right: 4px; min-width: 1.6em;
+  }
+  nav.webpublish-pagination .ellipsis { padding-left: 1px; padding-right: 1px; min-width: 0; }
 }
 .webpublish-back-link { display: inline-block; margin-bottom: 16px; }
 .webpublish-feed-footer {
