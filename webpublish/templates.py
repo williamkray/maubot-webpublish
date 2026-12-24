@@ -1045,7 +1045,7 @@ body.webpublish-chat-mode .webpublish-pinned-list {
 }
 .webpublish-pagination a, .webpublish-pagination span {
   padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border);
-  min-width: 2.75em; box-sizing: border-box; text-align: center;
+  min-width: 2em; box-sizing: border-box; text-align: center;
 }
 .webpublish-pagination a:hover { background: var(--bg-secondary); }
 .webpublish-pagination .active {
@@ -1055,6 +1055,13 @@ body.webpublish-chat-mode .webpublish-pinned-list {
 .webpublish-pagination .ellipsis {
   border-color: transparent; padding-left: 4px; padding-right: 4px; min-width: 0;
   color: var(--text-muted);
+}
+/* Narrow screens show a smaller page window (see render_pagination). */
+.webpublish-pagination .narrow-only { display: none; }
+@media (max-width: 600px) {
+  .webpublish-pagination { gap: 6px; }
+  .webpublish-pagination .wide-only { display: none; }
+  .webpublish-pagination .narrow-only { display: inline-block; }
 }
 .webpublish-back-link { display: inline-block; margin-bottom: 16px; }
 .webpublish-feed-footer {
@@ -2092,7 +2099,15 @@ def render_thread_panel_fragment(
     )
 
 
-_PAGINATION_WINDOW = 7  # max numbered page links shown at once
+_PAGINATION_WINDOW = 7         # numbered page links shown on wide screens
+_PAGINATION_WINDOW_NARROW = 3  # ... and on screens <= 600px (CSS-toggled)
+
+
+def _page_window(page: int, total_pages: int, size: int) -> tuple[int, int]:
+    """Return (start, end) of a *size*-wide window centred on *page*,
+    sliding at the edges so it stays full when possible."""
+    start = max(1, min(page - size // 2, total_pages - size + 1))
+    return start, min(total_pages, start + size - 1)
 
 
 def render_pagination(
@@ -2101,35 +2116,45 @@ def render_pagination(
     """Render a windowed page nav: ``« ‹ … 10 11 [12] 13 14 … › »``.
 
     Shows at most ``_PAGINATION_WINDOW`` numbered links centred on *page*,
-    sliding at the edges so the window stays full. Ellipses appear only when
-    pages are actually hidden. First/prev/next/last controls render as
-    disabled spans at the boundaries so the bar width stays stable.
+    sliding at the edges so the window stays full. On narrow screens the
+    numbers outside a smaller ``_PAGINATION_WINDOW_NARROW`` window carry
+    ``wide-only`` and are hidden by CSS; ellipses that are needed only in
+    the narrow view carry ``narrow-only``. Ellipses appear only when pages
+    are actually hidden. First/prev/next/last controls render as disabled
+    spans at the boundaries so the bar width stays stable.
     Returns "" when there is only one page.
     """
     if total_pages <= 1:
         return ""
-    half = _PAGINATION_WINDOW // 2
-    start = max(1, min(page - half, total_pages - _PAGINATION_WINDOW + 1))
-    end = min(total_pages, start + _PAGINATION_WINDOW - 1)
+    start, end = _page_window(page, total_pages, _PAGINATION_WINDOW)
+    n_start, n_end = _page_window(page, total_pages, _PAGINATION_WINDOW_NARROW)
 
     def control(target: int, label: str, aria: str, enabled: bool) -> str:
         if enabled:
             return f'<a href="{escape(page_url(target))}" aria-label="{aria}">{label}</a>'
         return f'<span class="disabled" aria-hidden="true">{label}</span>'
 
+    def ellipsis(wide_hidden: bool, narrow_hidden: bool) -> str | None:
+        if wide_hidden:
+            return '<span class="ellipsis">&hellip;</span>'
+        if narrow_hidden:
+            return '<span class="ellipsis narrow-only">&hellip;</span>'
+        return None
+
     parts = [
         control(1, "&laquo;", "First page", page > 1),
         control(page - 1, "&lsaquo;", "Previous page", page > 1),
     ]
-    if start > 1:
-        parts.append('<span class="ellipsis">&hellip;</span>')
+    if (e := ellipsis(start > 1, n_start > 1)):
+        parts.append(e)
     for p in range(start, end + 1):
+        wide = ' class="wide-only"' if not n_start <= p <= n_end else ""
         if p == page:
             parts.append(f'<span class="active" aria-current="page">{p}</span>')
         else:
-            parts.append(f'<a href="{escape(page_url(p))}">{p}</a>')
-    if end < total_pages:
-        parts.append('<span class="ellipsis">&hellip;</span>')
+            parts.append(f'<a href="{escape(page_url(p))}"{wide}>{p}</a>')
+    if (e := ellipsis(end < total_pages, n_end < total_pages)):
+        parts.append(e)
     parts += [
         control(page + 1, "&rsaquo;", "Next page", page < total_pages),
         control(total_pages, "&raquo;", "Last page", page < total_pages),
